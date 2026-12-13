@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#000000">
+    <link rel="manifest" href="manifest.json">
+    <title>DINER VINYL '64</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app">
+        <header class="top-bar">
+            <div class="status-pill">
+                <span class="led" id="status-led"></span>
+                <span id="status-text">IDLE</span>
+            </div>
+            <button class="px-chip" id="crackle-btn">CRACKLE: OFF</button>
+            <button class="px-chip accent" id="open-sheet-btn">[ ≡ ]</button>
+        </header>
+
+        <div class="info-zone">
+            <div class="track-title" id="track-title">TAP [ ≡ ] TO LOAD VINYL OR PLAYLIST</div>
+            <canvas id="eq-canvas" width="160" height="22"></canvas>
+        </div>
+
+        <div class="stage">
+            <canvas id="vinyl-canvas" width="260" height="150"></canvas>
+        </div>
+
+        <!-- Три пиксельные крутилки звука (DSP-панель) -->
+        <div class="knobs-rack">
+            <div class="knob-unit" data-knob="bass">
+                <div class="pixel-knob" id="knob-bass"><div class="knob-tick"></div></div>
+                <span class="knob-label">BASS</span>
+                <span class="knob-val" id="val-bass">0 dB</span>
+            </div>
+            <div class="knob-unit" data-knob="treble">
+                <div class="pixel-knob" id="knob-treble"><div class="knob-tick"></div></div>
+                <span class="knob-label">TREBLE</span>
+                <span class="knob-val" id="val-treble">0 dB</span>
+            </div>
+            <div class="knob-unit" data-knob="speed">
+                <div class="pixel-knob" id="knob-speed"><div class="knob-tick"></div></div>
+                <span class="knob-label">SPEED</span>
+                <span class="knob-val" id="val-speed">1.00x</span>
+            </div>
+        </div>
+
+        <!-- Три кнопки управления -->
+        <div class="three-buttons">
+            <button class="sketch-btn" id="prev-btn">◄◄</button>
+            <button class="sketch-btn main-btn" id="play-btn">► / ║</button>
+            <button class="sketch-btn" id="next-btn">►►</button>
+        </div>
+
+        <!-- Выдвижная нижняя шторка -->
+        <div class="sheet-backdrop hidden" id="backdrop"></div>
+        <div class="bottom-sheet hidden" id="bottom-sheet">
+            <div class="sheet-handle"></div>
+            <div class="sheet-header">
+                <span>RECORD CRATE</span>
+                <button class="close-btn" id="close-sheet-btn">[ X ]</button>
+            </div>
+
+            <div class="input-row">
+                <input type="text" id="yt-input" placeholder="Трек или плейлист YT / YT Music...">
+                <button class="px-chip red" id="add-yt-btn">+ YT</button>
+                <button class="px-chip mint" id="file-btn">+ FILE</button>
+                <input type="file" id="file-input" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple hidden>
+            </div>
+
+            <ul id="playlist"></ul>
+        </div>
+    </div>
+
+    <audio id="audio-player" crossorigin="anonymous"></audio>
+    <div id="yt-box"><div id="yt-player"></div></div>
+
+    <script src="https://www.youtube.com/iframe_api"></script>
+    <script src="app.js"></script>
+</body>
+</html>
