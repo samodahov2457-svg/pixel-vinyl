@@ -224,35 +224,54 @@ function pxOval(cx, cy, rx, ry, fill, stroke) {
 }
 function drawTurntable() {
     vCtx.clearRect(0, 0, vCanvas.width, vCanvas.height);
+
+    // Монохромные пиксельные пылинки в воздухе
     particles.forEach(p => {
         if (isPlaying) { p.y -= p.sp * dsp.speed; if (p.y < 10) p.y = 110; }
-        px(p.x, p.y, isPlaying ? p.c : '#27272a');
+        px(p.x, p.y, isPlaying ? '#71717a' : '#18181b');
     });
+
+    // Изометрический корпус проигрывателя (чистый черный залив + белый пиксельный контур)
     const topF = [[68, 62], [122, 30], [192, 52], [138, 84]];
     const frontF = [[68, 62], [138, 84], [138, 120], [68, 98]];
     const rightF = [[138, 84], [192, 52], [192, 88], [138, 120]];
-    pxPoly(frontF, '#800f2f', '#ffffff');
-    pxPoly(rightF, '#590d22', '#ffffff');
-    pxPoly(topF, '#c9184a', '#ffffff');
-    pxOval(126, 54, 36, 19, '#9e1138', null);
-    pxOval(88, 87, 8, 9, '#09090b', '#ffffff');
+
+    pxPoly(frontF, '#000000', '#ffffff');
+    pxPoly(rightF, '#000000', '#ffffff');
+    pxPoly(topF, '#000000', '#ffffff');
+
+    // Крутилка громкости спереди (белый контур)
+    pxOval(88, 87, 8, 9, '#000000', '#ffffff');
     const vAng = (audioPlayer.volume * 4.5) - 2.2;
-    pxLine(88, 87, 88 + Math.cos(vAng) * 5, 87 + Math.sin(vAng) * 6, '#80ed99');
-    vCtx.fillStyle = isPlaying ? '#80ed99' : '#3f3f46';
+    pxLine(88, 87, 88 + Math.cos(vAng) * 5, 87 + Math.sin(vAng) * 6, '#ffffff');
+
+    // Монохромный индикатор питания спереди
+    vCtx.fillStyle = isPlaying ? '#ffffff' : '#27272a';
     vCtx.fillRect(108, 93, 4, 4);
+
+    // Вентиляция на правой грани (белые штрихи)
     for (let i = 0; i < 5; i++) pxLine(152 + i * 7, 89 - i * 4, 152 + i * 7, 103 - i * 4, '#ffffff');
+
+    // Виниловая пластинка (черная с белым контуром и серыми дорожками)
     const dx = 126, dy = 53;
-    pxOval(dx, dy, 33, 18, '#0f0f12', '#ffffff');
+    pxOval(dx, dy, 33, 18, '#000000', '#ffffff');
     pxOval(dx, dy, 25, 13, null, '#27272a');
-    pxLine(dx + Math.cos(discAngle) * 24, dy + Math.sin(discAngle) * 12, dx + Math.cos(discAngle) * 12, dy + Math.sin(discAngle) * 6, '#d4d4d8');
+    pxOval(dx, dy, 18, 9, null, '#18181b');
+
+    // Вращающийся белый блик на пластинке
+    pxLine(dx + Math.cos(discAngle) * 24, dy + Math.sin(discAngle) * 12, dx + Math.cos(discAngle) * 13, dy + Math.sin(discAngle) * 6, '#d4d4d8');
+
+    // ЕДИНСТВЕННЫЙ ЦВЕТНОЙ АКЦЕНТ — мятное яблоко в центре пластинки!
     pxOval(dx, dy, 10, 5, '#80ed99', '#ffffff');
     px(dx, dy, '#000000');
+
+    // Тонарм / игла (чистый белый контур)
     const pivX = 172, pivY = 46;
-    pxOval(pivX, pivY, 5, 4, '#ffffff', '#000000');
+    pxOval(pivX, pivY, 5, 4, '#000000', '#ffffff');
     const tipX = 158 + (146 - 158) * armAngle;
     const tipY = 66 + (56 - 66) * armAngle;
     pxLine(pivX, pivY - 3, tipX, tipY - 3, '#ffffff');
-    vCtx.fillStyle = '#ff4d6d';
+    vCtx.fillStyle = '#ffffff';
     vCtx.fillRect(Math.round(tipX) - 2, Math.round(tipY) - 3, 4, 3);
 }
 function drawEqualizer() {
