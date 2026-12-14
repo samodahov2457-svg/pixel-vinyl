@@ -3,114 +3,143 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#000000">
+    <meta name="theme-color" content="#050507">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" href="icon.png">
     <link rel="apple-touch-icon" href="icon.png">
-    <title>MONO // DECK</title>
+    <title>VOID DECK // STREAM</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="shell">
-        <!-- Верхняя системная панель -->
-        <header class="hud-top">
-            <div class="hud-badge">
-                <span class="dot" id="rec-dot"></span>
-                <span id="status-text">STANDBY</span>
+    <div class="ambient-bg" id="ambient-bg"></div>
+    <div class="ambient-shade"></div>
+
+    <div class="app-shell">
+        <header class="top-hud">
+            <div class="server-pill">
+                <span class="status-dot" id="srv-dot"></span>
+                <span id="srv-text">DECK READY</span>
             </div>
-            <div class="hud-actions">
-                <button class="pill-btn" id="crackle-toggle">DUST: OFF</button>
-                <button class="pill-btn primary" id="open-sheet-btn">LIBRARY</button>
-            </div>
+            <div class="playlist-badge" id="active-pl-name">Избранное</div>
         </header>
 
-        <!-- Центральный блок: Гладкий 120FPS винил -->
-        <main class="turntable-stage">
-            <div class="platter-ring" id="disc-touch">
-                <div class="vinyl-record" id="vinyl-disc">
-                    <div class="vinyl-sheen"></div>
-                    <div class="vinyl-grooves"></div>
-                    <div class="vinyl-center">
-                        <div class="vinyl-hole"></div>
+        <section class="tab-view active" id="view-deck">
+            <div class="stage-3d" id="stage-3d">
+                <div class="turntable-card" id="turntable-3d">
+                    <div class="platter-base">
+                        <div class="vinyl-disc" id="vinyl-disc">
+                            <div class="vinyl-grooves"></div>
+                            <div class="vinyl-specular"></div>
+                            <div class="vinyl-label" id="vinyl-label">
+                                <div class="spindle-hole"></div>
+                            </div>
+                        </div>
+                        <div class="tonearm-3d" id="tonearm">
+                            <div class="arm-base"></div>
+                            <div class="arm-tube"></div>
+                            <div class="arm-head"></div>
+                        </div>
                     </div>
                 </div>
-                <!-- Векторный тонарм -->
-                <div class="tonearm" id="tonearm">
-                    <div class="arm-pivot"></div>
-                    <div class="arm-rod"></div>
-                    <div class="arm-cartridge"></div>
+            </div>
+
+            <div class="track-info-bar">
+                <div class="track-titles">
+                    <h1 id="track-title">Select or Add Track</h1>
+                    <p id="track-artist">YouTube Music • Local Audio</p>
+                </div>
+                <button class="icon-action" id="quick-add-btn" title="Добавить в плейлист">+</button>
+            </div>
+
+            <div class="scrubber-box" id="scrubber">
+                <div class="progress-rail">
+                    <div class="progress-fill" id="progress-fill"></div>
+                    <div class="progress-knob" id="progress-knob"></div>
+                </div>
+                <div class="time-labels">
+                    <span id="time-cur">00:00</span>
+                    <span id="time-dur">00:00</span>
                 </div>
             </div>
 
-            <!-- Информация о треке -->
-            <div class="track-header">
-                <h1 class="track-name" id="track-title">No Track Loaded</h1>
-                <div class="time-row">
-                    <span id="cur-time">00:00</span>
-                    <span class="sep">/</span>
-                    <span id="dur-time">00:00</span>
+            <div class="transport-controls">
+                <button class="sub-ctrl" id="shuffle-btn">⇄</button>
+                <button class="main-ctrl" id="prev-btn">◄◄</button>
+                <button class="play-hero" id="play-btn">
+                    <span id="play-icon">▶</span>
+                </button>
+                <button class="main-ctrl" id="next-btn">►►</button>
+                <button class="sub-ctrl" id="repeat-btn">↻</button>
+            </div>
+        </section>
+
+        <section class="tab-view" id="view-library">
+            <div class="lib-header">
+                <h2>Плейлисты</h2>
+                <button class="pill-action" id="new-pl-btn">+ Новый</button>
+            </div>
+
+            <div class="playlists-strip" id="playlists-strip"></div>
+
+            <div class="add-source-card">
+                <input type="text" id="url-input" placeholder="Ссылка на трек или плейлист YT Music...">
+                <div class="add-btns-row">
+                    <button class="pill-action accent" id="add-url-btn">+ YouTube / YT Music</button>
+                    <button class="pill-action" id="add-file-btn">+ MP3 / M4A</button>
+                    <input type="file" id="file-input" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple hidden>
                 </div>
             </div>
-        </main>
 
-        <!-- Интерактивная шкала прогресса -->
-        <section class="scrubber-wrap" id="scrubber">
-            <div class="scrubber-track">
-                <div class="scrubber-fill" id="scrubber-fill"></div>
-                <div class="scrubber-thumb" id="scrubber-thumb"></div>
+            <ul class="tracks-scroll" id="track-list"></ul>
+        </section>
+
+        <section class="tab-view" id="view-studio">
+            <div class="lib-header">
+                <h2>Звук и Винил</h2>
+                <button class="pill-action" id="reset-dsp-btn">Сброс</button>
+            </div>
+
+            <div class="dsp-cards">
+                <div class="dsp-card">
+                    <div class="dsp-head"><span>Громкость (Gain)</span><b id="lbl-vol">85%</b></div>
+                    <input type="range" id="rng-vol" min="0" max="100" value="85">
+                </div>
+                <div class="dsp-card">
+                    <div class="dsp-head"><span>Глубина баса (Sub Bass)</span><b id="lbl-bass">0 dB</b></div>
+                    <input type="range" id="rng-bass" min="-12" max="20" value="0">
+                </div>
+                <div class="dsp-card">
+                    <div class="dsp-head"><span>Высокие частоты (Air)</span><b id="lbl-treble">0 dB</b></div>
+                    <input type="range" id="rng-treble" min="-12" max="20" value="0">
+                </div>
+                <div class="dsp-card">
+                    <div class="dsp-head"><span>Скорость / Slowed</span><b id="lbl-speed">1.00x</b></div>
+                    <input type="range" id="rng-speed" min="0.75" max="1.25" step="0.05" value="1.00">
+                </div>
+                <div class="dsp-card">
+                    <div class="dsp-head"><span>Треск винила (Dust FX)</span><b id="lbl-crackle">15%</b></div>
+                    <input type="range" id="rng-crackle" min="0" max="100" value="15">
+                </div>
             </div>
         </section>
 
-        <!-- Энкодеры звука (Громкость, Бас, Скорость) -->
-        <section class="dsp-grid">
-            <div class="dsp-cell" data-param="vol">
-                <div class="dsp-top"><span>VOL</span><b id="val-vol">85%</b></div>
-                <div class="dsp-bar"><div class="dsp-fill" id="bar-vol" style="width: 85%"></div></div>
-            </div>
-            <div class="dsp-cell" data-param="bass">
-                <div class="dsp-top"><span>BASS</span><b id="val-bass">0dB</b></div>
-                <div class="dsp-bar"><div class="dsp-fill" id="bar-bass" style="width: 45%"></div></div>
-            </div>
-            <div class="dsp-cell" data-param="speed">
-                <div class="dsp-top"><span>RATE</span><b id="val-speed">1.00x</b></div>
-                <div class="dsp-bar"><div class="dsp-fill" id="bar-speed" style="width: 50%"></div></div>
-            </div>
-        </section>
-
-        <!-- Главные кнопки управления -->
-        <footer class="controls-dock">
-            <button class="ctrl-btn" id="prev-btn" aria-label="Previous">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+        <nav class="bottom-nav">
+            <button class="nav-item active" data-tab="deck">
+                <span class="nav-ico">◉</span>
+                <span>Плеер</span>
             </button>
-            <button class="ctrl-btn play-fab" id="play-btn" aria-label="Play/Pause">
-                <svg id="icon-play" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            <button class="nav-item" data-tab="library">
+                <span class="nav-ico">☰</span>
+                <span>Медиатека</span>
             </button>
-            <button class="ctrl-btn" id="next-btn" aria-label="Next">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            <button class="nav-item" data-tab="studio">
+                <span class="nav-ico">◈</span>
+                <span>Звук</span>
             </button>
-        </footer>
-
-        <!-- Выдвижная библиотека (Bottom Sheet) -->
-        <div class="backdrop hidden" id="backdrop"></div>
-        <aside class="drawer hidden" id="drawer">
-            <div class="drawer-grip"></div>
-            <div class="drawer-head">
-                <span>PLAYLIST & SOURCES</span>
-                <button class="close-x" id="close-sheet-btn">✕</button>
-            </div>
-            <div class="add-bar">
-                <input type="text" id="yt-input" placeholder="Paste YouTube / YT Music URL...">
-                <button class="pill-btn primary" id="add-yt-btn">ADD</button>
-                <button class="pill-btn" id="file-btn">FILES</button>
-                <input type="file" id="file-input" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple hidden>
-            </div>
-            <ul class="track-list" id="playlist"></ul>
-        </aside>
+        </nav>
     </div>
 
-    <audio id="audio-player"></audio>
-    <div id="yt-hidden"><div id="yt-player"></div></div>
+    <audio id="audio-player" crossorigin="anonymous"></audio>
 
     <script src="app.js"></script>
     <script>

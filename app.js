@@ -1,322 +1,497 @@
-// Динамически загружаем YouTube API, чтобы ссылка не обрезалась
-const ytScript = document.createElement('script');
-ytScript.src = 'https://youtube.com';
-document.head.appendChild(ytScript);
+const API_BASE = 'https://vinyl-backend-fnda.onrender.com';
 
-let playlist = [];
+let library = JSON.parse(localStorage.getItem('vinyl_library_v1')) || [
+    { id: 'default', name: 'Избранное', tracks: [] }
+];
+let activePlaylistId = library[0].id;
+let playingPlaylistId = library[0].id;
 let currentIndex = -1;
 let isPlaying = false;
-let ytPlayer = null;
-let ytReady = false;
+let isShuffle = false;
+let isRepeat = false;
+
+let discAngle = 0;
+let isDraggingDisc = false;
+let lastPointerAngle = 0;
+let scratchTimeBuffer = 0;
+
 let audioCtx = null;
 let bassFilter = null;
-let crackleNode = null;
-let crackleOn = false;
-
-const state = { vol: 85, bass: 0, speed: 1.0 };
+let trebleFilter = null;
+let crackleGain = null;
 
 const audioPlayer = document.getElementById('audio-player');
 const vinylDisc = document.getElementById('vinyl-disc');
+const vinylLabel = document.getElementById('vinyl-label');
 const tonearm = document.getElementById('tonearm');
-const titleEl = document.getElementById('track-title');
-const statusText = document.getElementById('status-text');
-const recDot = document.getElementById('rec-dot');
-const curTimeEl = document.getElementById('cur-time');
-const durTimeEl = document.getElementById('dur-time');
-const scrubber = document.getElementById('scrubber');
-const scrubberFill = document.getElementById('scrubber-fill');
-const scrubberThumb = document.getElementById('scrubber-thumb');
-const playlistEl = document.getElementById('playlist');
-const ytInput = document.getElementById('yt-input');
-const fileInput = document.getElementById('file-input');
-const drawer = document.getElementById('drawer');
-const backdrop = document.getElementById('backdrop');
+const turntable3d = document.getElementById('turntable-3d');
+const ambientBg = document.getElementById('ambient-bg');
+const srvDot = document.getElementById('srv-dot');
+const srvText = document.getElementById('srv-text');
 
 audioPlayer.volume = 0.85;
 function buzz(ms = 14) { if (navigator.vibrate) navigator.vibrate(ms); }
 
-function initAudio() {
+function saveLibrary() {
+    const serializable = library.map(pl => ({
+        id: pl.id,
+        name: pl.name,
+        tracks: pl.tracks.filter(t => t.type === 'yt')
+    }));
+    localStorage.setItem('vinyl_library_v1', JSON.stringify(serializable));
+}
+
+function getPlaylist(id) {
+    return library.find(p => p.id === id) || library[0];
+}
+
+document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+        buzz(12);
+        document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(`view-${btn.dataset.tab}`).classList.add('active');
+    });
+});
+
+function initAudioEngine() {
     if (audioCtx) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     audioCtx = new AC();
+
     bassFilter = audioCtx.createBiquadFilter();
     bassFilter.type = 'lowshelf';
     bassFilter.frequency.value = 115;
-    bassFilter.gain.value = state.bass;
+
+    trebleFilter = audioCtx.createBiquadFilter();
+    trebleFilter.type = 'highshelf';
+    trebleFilter.frequency.value = 2800;
+
     try {
         const src = audioCtx.createMediaElementSource(audioPlayer);
         src.connect(bassFilter);
-        bassFilter.connect(audioCtx.destination);
+        bassFilter.connect(trebleFilter);
+        trebleFilter.connect(audioCtx.destination);
     } catch (e) {}
+
+    const size = audioCtx.sampleRate * 2;
+    const buf = audioCtx.createBuffer(1, size, audioCtx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < size; i++) {
+        data[i] = Math.random() > 0.996 ? (Math.random() * 2 - 1) * 0.25 : (Math.random() * 2 - 1) * 0.008;
+    }
+    const crackleSrc = audioCtx.createBufferSource();
+    crackleSrc.buffer = buf;
+    crackleSrc.loop = true;
+    crackleGain = audioCtx.createGain();
+    crackleGain.gain.value = 0.15;
+    crackleSrc.connect(crackleGain);
+    crackleGain.connect(audioCtx.destination);
+    crackleSrc.start();
 }
+window.addEventListener('deviceorientation', (e) => {
+    if (e.beta === null || e.gamma === null) return;
+    const tiltX = Math.max(-14, Math.min(14, (e.beta - 45) * 0.35));
+    const tiltY = Math.max(-14, Math.min(14, e.gamma * 0.35));
+    turntable3d.style.transform = `rotateX(${-tiltX}deg) rotateY(${tiltY}deg)`;
+});
 
-// Переключатель тёплого винилового треска
-document.getElementById('crackle-toggle').addEventListener('click', () => {
-    initAudio();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    crackleOn = !crackleOn;
-    const btn = document.getElementById('crackle-toggle');
-    btn.textContent = crackleOn ? 'DUST: ON' : 'DUST: OFF';
-    btn.classList.toggle('active', crackleOn);
-    buzz(20);
+const stage3d = document.getElementById('stage-3d');
+let touchStartX = 0;
 
-    if (crackleOn) {
-        const size = audioCtx.sampleRate * 2;
-        const buf = audioCtx.createBuffer(1, size, audioCtx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < size; i++) {
-            data[i] = Math.random() > 0.996 ? (Math.random() * 2 - 1) * 0.25 : (Math.random() * 2 - 1) * 0.008;
-        }
-        crackleNode = audioCtx.createBufferSource();
-        crackleNode.buffer = buf;
-        crackleNode.loop = true;
-        crackleNode.connect(audioCtx.destination);
-        crackleNode.start();
-    } else if (crackleNode) {
-        crackleNode.stop();
-        crackleNode = null;
+stage3d.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    touchStartX = t.clientX;
+    const rect = vinylDisc.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dist = Math.hypot(t.clientX - cx, t.clientY - cy);
+
+    if (dist <= rect.width / 2) {
+        isDraggingDisc = true;
+        lastPointerAngle = Math.atan2(t.clientY - cy, t.clientX - cx);
+        scratchTimeBuffer = audioPlayer.currentTime || 0;
+        buzz(12);
     }
 });
 
-// Сенсорные регуляторы (VOL, BASS, RATE) — свайп влево/вправо или вверх/вниз, двойной тап = сброс
-function updateDsp(param) {
-    if (param === 'vol') {
-        document.getElementById('val-vol').textContent = `${state.vol}%`;
-        document.getElementById('bar-vol').style.width = `${state.vol}%`;
-        audioPlayer.volume = state.vol / 100;
-        if (ytReady && ytPlayer.setVolume) ytPlayer.setVolume(state.vol);
-    } else if (param === 'bass') {
-        document.getElementById('val-bass').textContent = `${state.bass > 0 ? '+' : ''}${state.bass}dB`;
-        document.getElementById('bar-bass').style.width = `${((state.bass + 12) / 32) * 100}%`;
-        if (bassFilter) bassFilter.gain.value = state.bass;
-    } else if (param === 'speed') {
-        document.getElementById('val-speed').textContent = `${state.speed.toFixed(2)}x`;
-        document.getElementById('bar-speed').style.width = `${((state.speed - 0.75) / 0.5) * 100}%`;
-        audioPlayer.playbackRate = state.speed;
-        vinylDisc.style.animationDuration = `${4 / state.speed}s`;
-        if (ytReady && ytPlayer.setPlaybackRate) ytPlayer.setPlaybackRate(state.speed);
+stage3d.addEventListener('touchmove', (e) => {
+    const t = e.touches[0];
+    if (isDraggingDisc) {
+        const rect = vinylDisc.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const ang = Math.atan2(t.clientY - cy, t.clientX - cx);
+        let delta = ang - lastPointerAngle;
+        if (delta > Math.PI) delta -= Math.PI * 2;
+        if (delta < -Math.PI) delta += Math.PI * 2;
+
+        discAngle += delta * (180 / Math.PI);
+        vinylDisc.style.transform = `rotate(${discAngle}deg)`;
+        lastPointerAngle = ang;
+
+        if (audioPlayer.duration) {
+            scratchTimeBuffer = Math.max(0, Math.min(audioPlayer.duration, scratchTimeBuffer + delta * 3.5));
+            audioPlayer.currentTime = scratchTimeBuffer;
+        }
+    } else {
+        const dx = t.clientX - touchStartX;
+        turntable3d.style.transform = `rotateY(${Math.max(-18, Math.min(18, dx * 0.12))}deg)`;
     }
-}
-
-document.querySelectorAll('.dsp-cell').forEach(cell => {
-    const param = cell.dataset.param;
-    let startX = null, lastTap = 0;
-
-    cell.addEventListener('touchstart', (e) => {
-        initAudio();
-        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-        startX = e.touches[0].clientX;
-        const now = Date.now();
-        if (now - lastTap < 300) {
-            if (param === 'vol') state.vol = 85;
-            else if (param === 'bass') state.bass = 0;
-            else if (param === 'speed') state.speed = 1.0;
-            updateDsp(param);
-            buzz(22);
-        }
-        lastTap = now;
-    });
-
-    cell.addEventListener('touchmove', (e) => {
-        if (startX === null) return;
-        const dx = e.touches[0].clientX - startX;
-        if (Math.abs(dx) >= 8) {
-            const dir = dx > 0 ? 1 : -1;
-            if (param === 'vol') state.vol = Math.max(0, Math.min(100, state.vol + dir * 5));
-            else if (param === 'bass') state.bass = Math.max(-12, Math.min(20, state.bass + dir * 2));
-            else if (param === 'speed') state.speed = Math.max(0.75, Math.min(1.25, Math.round((state.speed + dir * 0.05) * 100) / 100));
-            updateDsp(param);
-            buzz(8);
-            startX = e.touches[0].clientX;
-        }
-    });
 });
-window.onYouTubeIframeAPIReady = function() {
-    ytPlayer = new YT.Player('yt-player', {
-        height: '10', width: '10',
-        playerVars: { 'autoplay': 0, 'controls': 0, 'playsinline': 1 },
-        events: {
-            'onReady': () => { ytReady = true; ytPlayer.setVolume(state.vol); },
-            'onStateChange': (e) => {
-                if (e.data === YT.PlayerState.ENDED && playlist[currentIndex]?.type !== 'YT_LIST') playNext();
-                else if (e.data === YT.PlayerState.PLAYING) {
-                    setPlayState(true);
-                    ytPlayer.setPlaybackRate(state.speed);
-                    const data = ytPlayer.getVideoData();
-                    if (data && data.title && playlist[currentIndex]) {
-                        titleEl.textContent = data.title;
-                        if (playlist[currentIndex].type === 'YT') {
-                            playlist[currentIndex].title = data.title;
-                            renderPlaylist();
-                        }
-                    }
-                } else if (e.data === YT.PlayerState.PAUSED) setPlayState(false);
-            }
-        }
+
+stage3d.addEventListener('touchend', (e) => {
+    if (!isDraggingDisc) {
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        turntable3d.style.transform = `rotateX(0deg) rotateY(0deg)`;
+        if (dx < -65) playNext();
+        else if (dx > 65) playPrev();
+    }
+    isDraggingDisc = false;
+});
+
+function animateDisc() {
+    if (isPlaying && !isDraggingDisc) {
+        discAngle = (discAngle + 1.4 * audioPlayer.playbackRate) % 360;
+        vinylDisc.style.transform = `rotate(${discAngle}deg)`;
+    }
+    requestAnimationFrame(animateDisc);
+}
+requestAnimationFrame(animateDisc);
+
+async function resolveFromRender(url) {
+    srvDot.classList.add('loading');
+    srvText.textContent = 'WAKING SERVER (~40s)...';
+    try {
+        const res = await fetch(`${API_BASE}/api/resolve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url })
+        });
+        const data = await res.json();
+        srvDot.classList.remove('loading');
+        srvText.textContent = 'SERVER ONLINE';
+        return data;
+    } catch (err) {
+        srvDot.classList.remove('loading');
+        srvText.textContent = 'SERVER ERROR';
+        return { success: false, error: err.message };
+    }
+}
+
+function renderPlaylistsStrip() {
+    const strip = document.getElementById('playlists-strip');
+    strip.innerHTML = '';
+    library.forEach(pl => {
+        const chip = document.createElement('button');
+        chip.className = `pl-chip ${pl.id === activePlaylistId ? 'active' : ''}`;
+        chip.textContent = `${pl.name} (${pl.tracks.length})`;
+        chip.onclick = () => {
+            buzz(12);
+            activePlaylistId = pl.id;
+            renderPlaylistsStrip();
+            renderTrackList();
+        };
+        strip.appendChild(chip);
     });
-};
-
-function parseYouTubeUrl(url) {
-    const listMatch = url.match(/[?&]list=([^#\&\?]+)/);
-    const vidMatch = url.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/);
-    if (listMatch && (!vidMatch || url.includes('/playlist'))) return { kind: 'YT_LIST', id: listMatch[1] };
-    if (vidMatch) return { kind: 'YT', id: vidMatch[1] };
-    return null;
 }
 
-function setPlayState(playing) {
-    isPlaying = playing;
-    vinylDisc.classList.toggle('spinning', playing);
-    tonearm.classList.toggle('active', playing);
-    recDot.classList.toggle('live', playing);
-    statusText.textContent = playing ? 'PLAYING' : 'PAUSED';
-    document.getElementById('icon-play').classList.toggle('hidden', playing);
-    document.getElementById('icon-pause').classList.toggle('hidden', !playing);
-}
+document.getElementById('new-pl-btn').addEventListener('click', () => {
+    const name = prompt('Название нового плейлиста:');
+    if (!name || !name.trim()) return;
+    const newPl = { id: 'pl_' + Date.now(), name: name.trim(), tracks: [] };
+    library.push(newPl);
+    activePlaylistId = newPl.id;
+    saveLibrary();
+    renderPlaylistsStrip();
+    renderTrackList();
+});
 
-function formatTime(sec) {
-    if (!sec || isNaN(sec)) return '00:00';
-    const m = Math.floor(sec / 60).toString().padStart(2, '0');
-    const s = Math.floor(sec % 60).toString().padStart(2, '0');
-    return `${m}:${s}`;
-}
-
-setInterval(() => {
-    let cur = 0, dur = 0;
-    const track = playlist[currentIndex];
-    if (track) {
-        if (track.type.startsWith('YT') && ytReady && ytPlayer.getCurrentTime) {
-            cur = ytPlayer.getCurrentTime() || 0;
-            dur = ytPlayer.getDuration() || 0;
-        } else {
-            cur = audioPlayer.currentTime || 0;
-            dur = audioPlayer.duration || 0;
-        }
-    }
-    if (dur > 0) {
-        const pct = Math.min(100, (cur / dur) * 100);
-        scrubberFill.style.width = `${pct}%`;
-        scrubberThumb.style.left = `${pct}%`;
-        curTimeEl.textContent = formatTime(cur);
-        durTimeEl.textContent = formatTime(dur);
-    }
-}, 250);
-
-scrubber.addEventListener('click', (e) => {
-    const rect = scrubber.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const track = playlist[currentIndex];
+document.getElementById('quick-add-btn').addEventListener('click', () => {
+    const pl = getPlaylist(playingPlaylistId);
+    const track = pl.tracks[currentIndex];
     if (!track) return;
-    buzz(14);
-    if (track.type.startsWith('YT') && ytReady && ytPlayer.getDuration) ytPlayer.seekTo(ratio * ytPlayer.getDuration(), true);
-    else if (audioPlayer.duration) audioPlayer.currentTime = ratio * audioPlayer.duration;
+    const targetName = prompt(`В какой плейлист скопировать "${track.title}"?\nДоступные: ${library.map(p => p.name).join(', ')}`);
+    if (!targetName) return;
+    let target = library.find(p => p.name.toLowerCase() === targetName.trim().toLowerCase());
+    if (!target) {
+        target = { id: 'pl_' + Date.now(), name: targetName.trim(), tracks: [] };
+        library.push(target);
+    }
+    target.tracks.push({ ...track });
+    saveLibrary();
+    renderPlaylistsStrip();
+    buzz(20);
+});
+document.getElementById('add-url-btn').addEventListener('click', async () => {
+    const urlInput = document.getElementById('url-input');
+    const url = urlInput.value.trim();
+    if (!url) return;
+    buzz(18);
+    urlInput.value = '';
+
+    const data = await resolveFromRender(url);
+    if (!data.success) {
+        alert('Не удалось загрузить трек: ' + (data.error || 'Ошибка сервера'));
+        return;
+    }
+
+    const targetPl = getPlaylist(activePlaylistId);
+    if (data.isPlaylist && data.tracks) {
+        data.tracks.forEach(t => targetPl.tracks.push(t));
+    } else if (data.track) {
+        data.track.url = url;
+        targetPl.tracks.push(data.track);
+    }
+
+    saveLibrary();
+    renderPlaylistsStrip();
+    renderTrackList();
+
+    if (currentIndex === -1 && targetPl.tracks.length > 0) {
+        playingPlaylistId = targetPl.id;
+        playTrack(0);
+    }
 });
 
-function openDrawer() { buzz(12); drawer.classList.remove('hidden'); backdrop.classList.remove('hidden'); }
-function closeDrawer() { buzz(12); drawer.classList.add('hidden'); backdrop.classList.add('hidden'); }
-document.getElementById('open-sheet-btn').addEventListener('click', openDrawer);
-document.getElementById('close-sheet-btn').addEventListener('click', closeDrawer);
-backdrop.addEventListener('click', closeDrawer);
-
-document.getElementById('add-yt-btn').addEventListener('click', () => {
-    buzz(16);
-    const parsed = parseYouTubeUrl(ytInput.value.trim());
-    if (!parsed) { titleEl.textContent = 'Invalid YouTube Link'; return; }
-    if (parsed.kind === 'YT_LIST') playlist.push({ type: 'YT_LIST', id: parsed.id, title: `Playlist (${parsed.id.slice(0, 8)})` });
-    else playlist.push({ type: 'YT', id: parsed.id, title: `YouTube (${parsed.id})` });
-    ytInput.value = '';
-    renderPlaylist();
-    if (currentIndex === -1) { playTrack(0); closeDrawer(); }
+document.getElementById('add-file-btn').addEventListener('click', () => {
+    buzz(12);
+    document.getElementById('file-input').click();
 });
 
-document.getElementById('file-btn').addEventListener('click', () => { buzz(12); fileInput.click(); });
-fileInput.addEventListener('change', (e) => {
+document.getElementById('file-input').addEventListener('change', (e) => {
+    const targetPl = getPlaylist(activePlaylistId);
     Array.from(e.target.files).forEach(file => {
-        const ext = (file.name.match(/\.([^/.]+)$/)?.[1] || 'FILE').toUpperCase();
-        playlist.push({ type: ext, src: URL.createObjectURL(file), title: file.name.replace(/\.[^/.]+$/, "") });
+        targetPl.tracks.push({
+            type: 'local',
+            audioUrl: URL.createObjectURL(file),
+            title: file.name.replace(/\.[^/.]+$/, ''),
+            artist: 'Local Audio File',
+            cover: ''
+        });
     });
-    fileInput.value = '';
-    renderPlaylist();
-    if (currentIndex === -1 && playlist.length > 0) { playTrack(0); closeDrawer(); }
+    e.target.value = '';
+    renderPlaylistsStrip();
+    renderTrackList();
+    if (currentIndex === -1 && targetPl.tracks.length > 0) {
+        playingPlaylistId = targetPl.id;
+        playTrack(0);
+    }
 });
 
-function playTrack(index) {
-    if (index < 0 || index >= playlist.length) return;
-    initAudio();
+function renderTrackList() {
+    const listEl = document.getElementById('track-list');
+    const pl = getPlaylist(activePlaylistId);
+    listEl.innerHTML = '';
+
+    pl.tracks.forEach((t, idx) => {
+        const li = document.createElement('li');
+        const isCurrent = (pl.id === playingPlaylistId && idx === currentIndex);
+        li.className = `track-row ${isCurrent ? 'playing' : ''}`;
+
+        const thumb = document.createElement('div');
+        thumb.className = 'row-thumb';
+        if (t.cover) thumb.style.backgroundImage = `url('${t.cover}')`;
+
+        const meta = document.createElement('div');
+        meta.className = 'row-meta';
+        meta.innerHTML = `<b>${t.title}</b><span>${t.artist}</span>`;
+
+        const del = document.createElement('span');
+        del.className = 'row-del';
+        del.textContent = '✕';
+        del.onclick = (e) => {
+            e.stopPropagation();
+            buzz(12);
+            pl.tracks.splice(idx, 1);
+            saveLibrary();
+            renderPlaylistsStrip();
+            renderTrackList();
+        };
+
+        li.append(thumb, meta, del);
+        li.onclick = () => {
+            buzz(16);
+            playingPlaylistId = pl.id;
+            playTrack(idx);
+            document.querySelector('[data-tab="deck"]').click();
+        };
+        listEl.appendChild(li);
+    });
+}
+
+async function playTrack(idx) {
+    const pl = getPlaylist(playingPlaylistId);
+    if (idx < 0 || idx >= pl.tracks.length) return;
+
+    initAudioEngine();
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-    currentIndex = index;
-    const track = playlist[index];
-    titleEl.textContent = track.title;
-    renderPlaylist();
-    audioPlayer.pause();
-    if (ytReady && ytPlayer.stopVideo) ytPlayer.stopVideo();
-    if (track.type === 'YT_LIST' && ytReady) ytPlayer.loadPlaylist({ list: track.id, listType: 'playlist', index: 0 });
-    else if (track.type === 'YT' && ytReady) ytPlayer.loadVideoById(track.id);
-    else {
-        audioPlayer.src = track.src;
-        audioPlayer.playbackRate = state.speed;
-        audioPlayer.play().then(() => setPlayState(true));
+
+    currentIndex = idx;
+    const track = pl.tracks[idx];
+
+    document.getElementById('track-title').textContent = track.title;
+    document.getElementById('track-artist').textContent = track.artist;
+    document.getElementById('active-pl-name').textContent = pl.name;
+
+    if (track.cover) {
+        vinylLabel.style.backgroundImage = `url('${track.cover}')`;
+        ambientBg.style.backgroundImage = `url('${track.cover}')`;
+    } else {
+        vinylLabel.style.backgroundImage = '';
+        ambientBg.style.backgroundImage = '';
+    }
+
+    renderTrackList();
+
+    if (track.type === 'yt' && !track.audioUrl && track.url) {
+        const res = await resolveFromRender(track.url);
+        if (res.success && res.track) {
+            track.audioUrl = res.track.audioUrl;
+            if (res.track.cover) track.cover = res.track.cover;
+        } else {
+            playNext();
+            return;
+        }
+    }
+
+    audioPlayer.src = track.audioUrl;
+    audioPlayer.playbackRate = parseFloat(document.getElementById('rng-speed').value);
+    audioPlayer.play().then(() => {
+        setPlayUI(true);
+        updateMediaSession(track);
+    }).catch(() => setPlayUI(false));
+}
+function setPlayUI(playing) {
+    isPlaying = playing;
+    tonearm.classList.toggle('active', playing);
+    document.getElementById('play-icon').textContent = playing ? '❚❚' : '▶';
+}
+
+function updateMediaSession(track) {
+    if ('mediaSession' in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+            title: track.title,
+            artist: track.artist,
+            artwork: track.cover ? [{ src: track.cover, sizes: '512x512', type: 'image/jpeg' }] : []
+        });
+        navigator.mediaSession.setActionHandler('play', togglePlay);
+        navigator.mediaSession.setActionHandler('pause', togglePlay);
+        navigator.mediaSession.setActionHandler('previoustrack', playPrev);
+        navigator.mediaSession.setActionHandler('nexttrack', playNext);
     }
 }
 
-function togglePlayPause() {
+function togglePlay() {
     buzz(18);
-    if (currentIndex === -1) { if (playlist.length > 0) playTrack(0); else openDrawer(); return; }
-    const track = playlist[currentIndex];
-    if (track.type.startsWith('YT') && ytReady) { if (isPlaying) ytPlayer.pauseVideo(); else ytPlayer.playVideo(); }
-    else { if (audioPlayer.paused) { audioPlayer.play(); setPlayState(true); } else { audioPlayer.pause(); setPlayState(false); } }
+    if (currentIndex === -1) {
+        const pl = getPlaylist(playingPlaylistId);
+        if (pl.tracks.length > 0) playTrack(0);
+        else document.querySelector('[data-tab="library"]').click();
+        return;
+    }
+    if (audioPlayer.paused) {
+        audioPlayer.play();
+        setPlayUI(true);
+    } else {
+        audioPlayer.pause();
+        setPlayUI(false);
+    }
 }
 
 function playNext() {
     buzz(16);
-    if (playlist.length === 0) return;
-    if (playlist[currentIndex]?.type === 'YT_LIST' && ytReady) {
-        const list = ytPlayer.getPlaylist();
-        if (list && ytPlayer.getPlaylistIndex() < list.length - 1) { ytPlayer.nextVideo(); return; }
+    const pl = getPlaylist(playingPlaylistId);
+    if (pl.tracks.length === 0) return;
+    if (isRepeat) { playTrack(currentIndex); return; }
+    if (isShuffle) {
+        const nextIdx = Math.floor(Math.random() * pl.tracks.length);
+        playTrack(nextIdx);
+        return;
     }
-    playTrack((currentIndex + 1) % playlist.length);
+    playTrack((currentIndex + 1) % pl.tracks.length);
 }
 
 function playPrev() {
     buzz(16);
-    if (playlist.length === 0) return;
-    const track = playlist[currentIndex];
-    if (track && !track.type.startsWith('YT') && audioPlayer.currentTime > 3) { audioPlayer.currentTime = 0; return; }
-    if (track?.type === 'YT_LIST' && ytReady && ytPlayer.getPlaylistIndex() > 0) { ytPlayer.previousVideo(); return; }
-    playTrack((currentIndex - 1 + playlist.length) % playlist.length);
+    const pl = getPlaylist(playingPlaylistId);
+    if (pl.tracks.length === 0) return;
+    if (audioPlayer.currentTime > 3) { audioPlayer.currentTime = 0; return; }
+    playTrack((currentIndex - 1 + pl.tracks.length) % pl.tracks.length);
 }
 
-document.getElementById('play-btn').addEventListener('click', togglePlayPause);
-document.getElementById('disc-touch').addEventListener('click', togglePlayPause);
-document.getElementById('next-btn').addEventListener('click', playNext);
-document.getElementById('prev-btn').addEventListener('click', playPrev);
 audioPlayer.addEventListener('ended', playNext);
 
-function renderPlaylist() {
-    playlistEl.innerHTML = '';
-    playlist.forEach((track, idx) => {
-        const li = document.createElement('li');
-        li.className = idx === currentIndex ? 'active' : '';
-        const span = document.createElement('span');
-        span.textContent = `${idx + 1}. ${track.title}`;
-        span.style.overflow = 'hidden'; span.style.textOverflow = 'ellipsis'; span.style.whiteSpace = 'nowrap';
-        const del = document.createElement('span');
-        del.className = 'del-btn'; del.textContent = '×';
-        del.onclick = (e) => {
-            e.stopPropagation(); buzz(12);
-            if (!playlist[idx].type.startsWith('YT')) URL.revokeObjectURL(playlist[idx].src);
-            playlist.splice(idx, 1);
-            if (playlist.length === 0) {
-                audioPlayer.pause(); if (ytReady) ytPlayer.stopVideo();
-                currentIndex = -1; setPlayState(false); statusText.textContent = 'STANDBY';
-                titleEl.textContent = 'No Track Loaded';
-                scrubberFill.style.width = '0%'; scrubberThumb.style.left = '0%';
-            } else if (idx === currentIndex) playTrack(idx % playlist.length);
-            else if (idx < currentIndex) currentIndex--;
-            renderPlaylist();
-        };
-        li.appendChild(span); li.appendChild(del);
-        li.onclick = () => { buzz(16); playTrack(idx); closeDrawer(); };
-        playlistEl.appendChild(li);
-    });
+document.getElementById('play-btn').addEventListener('click', togglePlay);
+document.getElementById('next-btn').addEventListener('click', playNext);
+document.getElementById('prev-btn').addEventListener('click', playPrev);
+
+document.getElementById('shuffle-btn').addEventListener('click', (e) => {
+    buzz(12);
+    isShuffle = !isShuffle;
+    e.target.classList.toggle('active', isShuffle);
+});
+
+document.getElementById('repeat-btn').addEventListener('click', (e) => {
+    buzz(12);
+    isRepeat = !isRepeat;
+    e.target.classList.toggle('active', isRepeat);
+});
+
+function fmtTime(s) {
+    if (!s || isNaN(s)) return '00:00';
+    return `${Math.floor(s / 60).toString().padStart(2, '0')}:${Math.floor(s % 60).toString().padStart(2, '0')}`;
 }
+
+audioPlayer.addEventListener('timeupdate', () => {
+    if (!audioPlayer.duration) return;
+    const pct = (audioPlayer.currentTime / audioPlayer.duration) * 100;
+    document.getElementById('progress-fill').style.width = `${pct}%`;
+    document.getElementById('progress-knob').style.left = `${pct}%`;
+    document.getElementById('time-cur').textContent = fmtTime(audioPlayer.currentTime);
+    document.getElementById('time-dur').textContent = fmtTime(audioPlayer.duration);
+});
+
+document.getElementById('scrubber').addEventListener('click', (e) => {
+    if (!audioPlayer.duration) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    audioPlayer.currentTime = ratio * audioPlayer.duration;
+    buzz(12);
+});
+
+document.getElementById('rng-vol').addEventListener('input', (e) => {
+    audioPlayer.volume = e.target.value / 100;
+    document.getElementById('lbl-vol').textContent = `${e.target.value}%`;
+});
+document.getElementById('rng-bass').addEventListener('input', (e) => {
+    initAudioEngine();
+    if (bassFilter) bassFilter.gain.value = parseFloat(e.target.value);
+    document.getElementById('lbl-bass').textContent = `${e.target.value > 0 ? '+' : ''}${e.target.value} dB`;
+});
+document.getElementById('rng-treble').addEventListener('input', (e) => {
+    initAudioEngine();
+    if (trebleFilter) trebleFilter.gain.value = parseFloat(e.target.value);
+    document.getElementById('lbl-treble').textContent = `${e.target.value > 0 ? '+' : ''}${e.target.value} dB`;
+});
+document.getElementById('rng-speed').addEventListener('input', (e) => {
+    audioPlayer.playbackRate = parseFloat(e.target.value);
+    document.getElementById('lbl-speed').textContent = `${parseFloat(e.target.value).toFixed(2)}x`;
+});
+document.getElementById('rng-crackle').addEventListener('input', (e) => {
+    initAudioEngine();
+    if (crackleGain) crackleGain.gain.value = e.target.value / 100;
+    document.getElementById('lbl-crackle').textContent = `${e.target.value}%`;
+});
+document.getElementById('reset-dsp-btn').addEventListener('click', () => {
+    buzz(20);
+    document.getElementById('rng-vol').value = 85; audioPlayer.volume = 0.85; document.getElementById('lbl-vol').textContent = '85%';
+    document.getElementById('rng-bass').value = 0; if (bassFilter) bassFilter.gain.value = 0; document.getElementById('lbl-bass').textContent = '0 dB';
+    document.getElementById('rng-treble').value = 0; if (trebleFilter) trebleFilter.gain.value = 0; document.getElementById('lbl-treble').textContent = '0 dB';
+    document.getElementById('rng-speed').value = 1.0; audioPlayer.playbackRate = 1.0; document.getElementById('lbl-speed').textContent = '1.00x';
+    document.getElementById('rng-crackle').value = 15; if (crackleGain) crackleGain.gain.value = 0.15; document.getElementById('lbl-crackle').textContent = '15%';
+});
+
+renderPlayЫlistsStrip();
+renderTrackList();
