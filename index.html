@@ -7,84 +7,114 @@
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" href="icon.png">
     <link rel="apple-touch-icon" href="icon.png">
-    <title>DINER VINYL '64</title>
+    <title>MONO // DECK</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="app">
-        <header class="top-bar">
-            <div class="status-pill">
-                <span class="led" id="status-led"></span>
-                <span id="status-text">IDLE</span>
+    <div class="shell">
+        <!-- Верхняя системная панель -->
+        <header class="hud-top">
+            <div class="hud-badge">
+                <span class="dot" id="rec-dot"></span>
+                <span id="status-text">STANDBY</span>
             </div>
-            <button class="px-chip" id="crackle-btn">CRACKLE: OFF</button>
-            <button class="px-chip accent" id="open-sheet-btn">[ ≡ ]</button>
+            <div class="hud-actions">
+                <button class="pill-btn" id="crackle-toggle">DUST: OFF</button>
+                <button class="pill-btn primary" id="open-sheet-btn">LIBRARY</button>
+            </div>
         </header>
 
-        <div class="info-zone">
-            <div class="track-title" id="track-title">TAP [ ≡ ] TO LOAD VINYL OR PLAYLIST</div>
-            <canvas id="eq-canvas" width="160" height="22"></canvas>
-        </div>
-
-        <div class="stage">
-            <canvas id="vinyl-canvas" width="260" height="150"></canvas>
-        </div>
-
-        <!-- Три пиксельные крутилки звука (DSP-панель) -->
-        <div class="knobs-rack">
-            <div class="knob-unit" data-knob="bass">
-                <div class="pixel-knob" id="knob-bass"><div class="knob-tick"></div></div>
-                <span class="knob-label">BASS</span>
-                <span class="knob-val" id="val-bass">0 dB</span>
-            </div>
-            <div class="knob-unit" data-knob="treble">
-                <div class="pixel-knob" id="knob-treble"><div class="knob-tick"></div></div>
-                <span class="knob-label">TREBLE</span>
-                <span class="knob-val" id="val-treble">0 dB</span>
-            </div>
-            <div class="knob-unit" data-knob="speed">
-                <div class="pixel-knob" id="knob-speed"><div class="knob-tick"></div></div>
-                <span class="knob-label">SPEED</span>
-                <span class="knob-val" id="val-speed">1.00x</span>
-            </div>
-        </div>
-
-        <!-- Три кнопки управления -->
-        <div class="three-buttons">
-            <button class="sketch-btn" id="prev-btn">◄◄</button>
-            <button class="sketch-btn main-btn" id="play-btn">► / ║</button>
-            <button class="sketch-btn" id="next-btn">►►</button>
-        </div>
-
-        <!-- Выдвижная нижняя шторка -->
-        <div class="sheet-backdrop hidden" id="backdrop"></div>
-        <div class="bottom-sheet hidden" id="bottom-sheet">
-            <div class="sheet-handle"></div>
-            <div class="sheet-header">
-                <span>RECORD CRATE</span>
-                <button class="close-btn" id="close-sheet-btn">[ X ]</button>
+        <!-- Центральный блок: Гладкий 120FPS винил -->
+        <main class="turntable-stage">
+            <div class="platter-ring" id="disc-touch">
+                <div class="vinyl-record" id="vinyl-disc">
+                    <div class="vinyl-sheen"></div>
+                    <div class="vinyl-grooves"></div>
+                    <div class="vinyl-center">
+                        <div class="vinyl-hole"></div>
+                    </div>
+                </div>
+                <!-- Векторный тонарм -->
+                <div class="tonearm" id="tonearm">
+                    <div class="arm-pivot"></div>
+                    <div class="arm-rod"></div>
+                    <div class="arm-cartridge"></div>
+                </div>
             </div>
 
-            <div class="input-row">
-                <input type="text" id="yt-input" placeholder="Трек или плейлист YT / YT Music...">
-                <button class="px-chip red" id="add-yt-btn">+ YT</button>
-                <button class="px-chip mint" id="file-btn">+ FILE</button>
+            <!-- Информация о треке -->
+            <div class="track-header">
+                <h1 class="track-name" id="track-title">No Track Loaded</h1>
+                <div class="time-row">
+                    <span id="cur-time">00:00</span>
+                    <span class="sep">/</span>
+                    <span id="dur-time">00:00</span>
+                </div>
+            </div>
+        </main>
+
+        <!-- Интерактивная шкала прогресса -->
+        <section class="scrubber-wrap" id="scrubber">
+            <div class="scrubber-track">
+                <div class="scrubber-fill" id="scrubber-fill"></div>
+                <div class="scrubber-thumb" id="scrubber-thumb"></div>
+            </div>
+        </section>
+
+        <!-- Энкодеры звука (Громкость, Бас, Скорость) -->
+        <section class="dsp-grid">
+            <div class="dsp-cell" data-param="vol">
+                <div class="dsp-top"><span>VOL</span><b id="val-vol">85%</b></div>
+                <div class="dsp-bar"><div class="dsp-fill" id="bar-vol" style="width: 85%"></div></div>
+            </div>
+            <div class="dsp-cell" data-param="bass">
+                <div class="dsp-top"><span>BASS</span><b id="val-bass">0dB</b></div>
+                <div class="dsp-bar"><div class="dsp-fill" id="bar-bass" style="width: 45%"></div></div>
+            </div>
+            <div class="dsp-cell" data-param="speed">
+                <div class="dsp-top"><span>RATE</span><b id="val-speed">1.00x</b></div>
+                <div class="dsp-bar"><div class="dsp-fill" id="bar-speed" style="width: 50%"></div></div>
+            </div>
+        </section>
+
+        <!-- Главные кнопки управления -->
+        <footer class="controls-dock">
+            <button class="ctrl-btn" id="prev-btn" aria-label="Previous">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+            </button>
+            <button class="ctrl-btn play-fab" id="play-btn" aria-label="Play/Pause">
+                <svg id="icon-play" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            </button>
+            <button class="ctrl-btn" id="next-btn" aria-label="Next">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+        </footer>
+
+        <!-- Выдвижная библиотека (Bottom Sheet) -->
+        <div class="backdrop hidden" id="backdrop"></div>
+        <aside class="drawer hidden" id="drawer">
+            <div class="drawer-grip"></div>
+            <div class="drawer-head">
+                <span>PLAYLIST & SOURCES</span>
+                <button class="close-x" id="close-sheet-btn">✕</button>
+            </div>
+            <div class="add-bar">
+                <input type="text" id="yt-input" placeholder="Paste YouTube / YT Music URL...">
+                <button class="pill-btn primary" id="add-yt-btn">ADD</button>
+                <button class="pill-btn" id="file-btn">FILES</button>
                 <input type="file" id="file-input" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple hidden>
             </div>
-
-            <ul id="playlist"></ul>
-        </div>
+            <ul class="track-list" id="playlist"></ul>
+        </aside>
     </div>
 
-    <audio id="audio-player" crossorigin="anonymous"></audio>
-    <div id="yt-box"><div id="yt-player"></div></div>
+    <audio id="audio-player"></audio>
+    <div id="yt-hidden"><div id="yt-player"></div></div>
 
-    <script src="https://www.youtube.com/iframe_api"></script>
     <script src="app.js"></script>
-        <script>
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('./sw.js');
-        }
+    <script>
+        if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
     </script>
 </body>
 </html>
