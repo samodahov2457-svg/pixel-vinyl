@@ -2,13 +2,14 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#050507">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#171310">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" href="icon.png">
     <link rel="apple-touch-icon" href="icon.png">
     <title>VOID DECK // STREAM</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="mobile.css">
 </head>
 <body>
     <div class="ambient-bg" id="ambient-bg"></div>
@@ -16,14 +17,22 @@
 
     <div class="app-shell">
         <header class="top-hud">
+            <div class="brand"><span class="brand-mark" aria-hidden="true">◉</span><div>VOID DECK<small>ТВОЙ ЛИЧНЫЙ ГРУВ</small></div></div>
+            <div class="header-actions">
+                <button class="header-action" type="button" aria-label="Добавить музыку" onclick="document.querySelector('.nav-item[data-tab=library]').click(); document.getElementById('url-input').focus();">+</button>
+                <button class="header-action" type="button" aria-label="Настройки звука и винила" onclick="document.querySelector('.nav-item[data-tab=studio]').click();">☷</button>
+            </div>
+        </header>
+        <div class="session-status">
             <div class="server-pill">
                 <span class="status-dot" id="srv-dot"></span>
                 <span id="srv-text">DECK READY</span>
             </div>
             <div class="playlist-badge" id="active-pl-name">Избранное</div>
-        </header>
+        </div>
 
         <section class="tab-view active" id="view-deck">
+            <div class="deck-caption"><span>СЕЙЧАС НА ПЛАСТИНКЕ</span><span>STEREO / 33⅓</span></div>
             <div class="stage-3d" id="stage-3d">
                 <div class="turntable-card" id="turntable-3d">
                     <div class="platter-base">
@@ -45,10 +54,10 @@
 
             <div class="track-info-bar">
                 <div class="track-titles">
-                    <h1 id="track-title">Select or Add Track</h1>
-                    <p id="track-artist">YouTube Music • Local Audio</p>
+                    <h1 id="track-title">Твой следующий любимый трек</h1>
+                    <p id="track-artist">Локальная музыка • Твоя аудиотека</p>
                 </div>
-                <button class="icon-action" id="quick-add-btn" title="Добавить в плейлист">+</button>
+                <button class="icon-action" id="quick-add-btn" title="Добавить в плейлист" aria-label="Скопировать текущий трек в плейлист">+</button>
             </div>
 
             <div class="scrubber-box" id="scrubber">
@@ -63,14 +72,15 @@
             </div>
 
             <div class="transport-controls">
-                <button class="sub-ctrl" id="shuffle-btn">⇄</button>
-                <button class="main-ctrl" id="prev-btn">◄◄</button>
-                <button class="play-hero" id="play-btn">
+                <button class="sub-ctrl" id="shuffle-btn" aria-label="Случайный порядок">⇄</button>
+                <button class="main-ctrl" id="prev-btn" aria-label="Предыдущий трек">◄◄</button>
+                <button class="play-hero" id="play-btn" aria-label="Воспроизведение или пауза">
                     <span id="play-icon">▶</span>
                 </button>
-                <button class="main-ctrl" id="next-btn">►►</button>
-                <button class="sub-ctrl" id="repeat-btn">↻</button>
+                <button class="main-ctrl" id="next-btn" aria-label="Следующий трек">►►</button>
+                <button class="sub-ctrl" id="repeat-btn" aria-label="Повтор трека">↻</button>
             </div>
+            <button class="queue-launcher" type="button" onclick="document.querySelector('.nav-item[data-tab=library]').click();"><span class="queue-icon" aria-hidden="true">☰</span><span>Твоя коллекция<small>Плейлисты, ссылки и локальная музыка</small></span><span aria-hidden="true">⌃</span></button>
         </section>
 
         <section class="tab-view" id="view-library">
@@ -82,14 +92,16 @@
             <div class="playlists-strip" id="playlists-strip"></div>
 
             <div class="add-source-card">
-                <input type="text" id="url-input" placeholder="Ссылка на трек или плейлист YT Music...">
+                <input type="text" id="url-input" aria-label="Прямая HTTPS-ссылка на разрешённую аудиозапись" placeholder="HTTPS-ссылка на свой аудиофайл…" inputmode="url" autocomplete="off">
                 <div class="add-btns-row">
-                    <button class="pill-action accent" id="add-url-btn">+ YouTube / YT Music</button>
-                    <button class="pill-action" id="add-file-btn">+ MP3 / M4A</button>
-                    <input type="file" id="file-input" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple hidden>
+                    <button class="pill-action" id="add-url-btn">+ Аудиоссылка</button>
+                    <button class="pill-action accent" id="add-file-btn">+ Файлы</button>
+                    <input type="file" id="file-input" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac,.opus" multiple hidden>
                 </div>
             </div>
 
+            <p class="source-note">Файлы сохраняются в этом браузере. Для ссылок используйте свои или разрешённые записи; хранилище должно разрешать CORS.</p>
+            <p class="source-note" id="source-status" role="status" aria-live="polite"></p>
             <ul class="tracks-scroll" id="track-list"></ul>
         </section>
 
@@ -102,28 +114,28 @@
             <div class="dsp-cards">
                 <div class="dsp-card">
                     <div class="dsp-head"><span>Громкость (Gain)</span><b id="lbl-vol">85%</b></div>
-                    <input type="range" id="rng-vol" min="0" max="100" value="85">
+                    <input type="range" id="rng-vol" aria-label="Громкость" min="0" max="100" value="85">
                 </div>
                 <div class="dsp-card">
                     <div class="dsp-head"><span>Глубина баса (Sub Bass)</span><b id="lbl-bass">0 dB</b></div>
-                    <input type="range" id="rng-bass" min="-12" max="20" value="0">
+                    <input type="range" id="rng-bass" aria-label="Глубина баса" min="-12" max="20" value="0">
                 </div>
                 <div class="dsp-card">
                     <div class="dsp-head"><span>Высокие частоты (Air)</span><b id="lbl-treble">0 dB</b></div>
-                    <input type="range" id="rng-treble" min="-12" max="20" value="0">
+                    <input type="range" id="rng-treble" aria-label="Высокие частоты" min="-12" max="20" value="0">
                 </div>
                 <div class="dsp-card">
                     <div class="dsp-head"><span>Скорость / Slowed</span><b id="lbl-speed">1.00x</b></div>
-                    <input type="range" id="rng-speed" min="0.75" max="1.25" step="0.05" value="1.00">
+                    <input type="range" id="rng-speed" aria-label="Скорость воспроизведения" min="0.75" max="1.25" step="0.05" value="1.00">
                 </div>
                 <div class="dsp-card">
                     <div class="dsp-head"><span>Треск винила (Dust FX)</span><b id="lbl-crackle">15%</b></div>
-                    <input type="range" id="rng-crackle" min="0" max="100" value="15">
+                    <input type="range" id="rng-crackle" aria-label="Треск винила" min="0" max="100" value="15">
                 </div>
             </div>
         </section>
 
-        <nav class="bottom-nav">
+        <nav class="bottom-nav" aria-label="Разделы плеера">
             <button class="nav-item active" data-tab="deck">
                 <span class="nav-ico">◉</span>
                 <span>Плеер</span>
@@ -139,7 +151,7 @@
         </nav>
     </div>
 
-    <audio id="audio-player"></audio>
+    <audio id="audio-player" crossorigin="anonymous"></audio>
 
     <script src="app.js"></script>
     <script>

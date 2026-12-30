@@ -1,8 +1,39 @@
-const API_BASE = 'https://vinyl-backend-fnda.onrender.com';
+// Новая библиотека не перезаписывает старую коллекцию YouTube.
+function loadLibrary() {
+    try {
+        const saved = localStorage.getItem('vinyl_library_v2');
+        const old = localStorage.getItem('vinyl_library_v1');
+        const data = JSON.parse(saved || old || 'null');
+        if (Array.isArray(data) && data.length) {
+            return data.map(pl => ({ ...pl, tracks: (pl.tracks || []).filter(t =>
+                t.type === 'direct' || (t.type === 'local' && t.fileId)) }));
+        }
+    } catch (error) { console.warn('Не удалось прочитать библиотеку', error); }
+    return [{ id: 'default', name: 'Избранное', tracks: [] }];
+}
+let library = loadLibrary();
+const localUrls = new Map();
+let playRequest = 0;
 
-let library = JSON.parse(localStorage.getItem('vinyl_library_v1')) || [
-    { id: 'default', name: 'Избранное', tracks: [] }
-];
+function fileStore(mode, action) {
+    return new Promise((resolve, reject) => {
+        const open = indexedDB.open('vinyl_audio_v1', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('files');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction('files', mode);
+            const req = action(tx.objectStore('files'));
+            tx.oncomplete = () => { db.close(); resolve(req.result); };
+            tx.onabort = tx.onerror = () => { db.close(); reject(tx.error || req.error); };
+        };
+    });
+}
+
+function reportError(message) {
+    document.getElementById('source-status').textContent = message;
+    srvText.textContent = 'ПРОВЕРЬТЕ ИСТОЧНИК';
+}
 let activePlaylistId = library[0].id;
 let playingPlaylistId = library[0].id;
 let currentIndex = -1;
@@ -36,9 +67,14 @@ function saveLibrary() {
     const serializable = library.map(pl => ({
         id: pl.id,
         name: pl.name,
-        tracks: pl.tracks.filter(t => t.type === 'yt')
+        tracks: pl.tracks.filter(t => !t.sessionOnly).map(t => {
+            const copy = { ...t };
+            if (copy.type === 'local') delete copy.audioUrl;
+            return copy;
+        })
     }));
-    localStorage.setItem('vinyl_library_v1', JSON.stringify(serializable));
+    try { localStorage.setItem('vinyl_library_v2', JSON.stringify(serializable)); }
+    catch (error) { reportError('Не удалось сохранить плейлисты: хранилище браузера недоступно или заполнено.'); }
 }
 
 function getPlaylist(id) {
@@ -160,26 +196,6 @@ function animateDisc() {
 }
 requestAnimationFrame(animateDisc);
 
-async function resolveFromRender(url) {
-    srvDot.classList.add('loading');
-    srvText.textContent = 'WAKING SERVER (~40s)...';
-    try {
-        const res = await fetch(`${API_BASE}/api/resolve`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url })
-        });
-        const data = await res.json();
-        srvDot.classList.remove('loading');
-        srvText.textContent = 'SERVER ONLINE';
-        return data;
-    } catch (err) {
-        srvDot.classList.remove('loading');
-        srvText.textContent = 'SERVER ERROR';
-        return { success: false, error: err.message };
-    }
-}
-
 function renderPlaylistsStrip() {
     const strip = document.getElementById('playlists-strip');
     strip.innerHTML = '';
@@ -229,22 +245,19 @@ document.getElementById('add-url-btn').addEventListener('click', async () => {
     const url = urlInput.value.trim();
     if (!url) return;
     buzz(18);
-    urlInput.value = '';
-
-    const data = await resolveFromRender(url);
-    if (!data.success) {
-        alert('Не удалось загрузить трек: ' + (data.error || 'Ошибка сервера'));
+    let source;
+    try {
+        source = new URL(url);
+        if (source.protocol !== 'https:' || /(^|\.)(youtube\.com|youtu\.be|googlevideo\.com)$/i.test(source.hostname)) throw new Error();
+    } catch {
+        reportError('Укажите прямую HTTPS-ссылку на ваш или разрешённый аудиофайл, не страницу YouTube.');
         return;
     }
-
+    const title = prompt('Название записи:', source.pathname.split('/').pop() || 'Аудиозапись');
+    if (!title?.trim()) return;
     const targetPl = getPlaylist(activePlaylistId);
-    if (data.isPlaylist && data.tracks) {
-        data.tracks.forEach(t => targetPl.tracks.push(t));
-    } else if (data.track) {
-        data.track.url = url;
-        targetPl.tracks.push(data.track);
-    }
-
+    targetPl.tracks.push({ type: 'direct', audioUrl: source.href, title: title.trim(), artist: 'Аудиотека', cover: '' });
+    urlInput.value = '';
     saveLibrary();
     renderPlaylistsStrip();
     renderTrackList();
@@ -260,18 +273,31 @@ document.getElementById('add-file-btn').addEventListener('click', () => {
     document.getElementById('file-input').click();
 });
 
-document.getElementById('file-input').addEventListener('change', (e) => {
+document.getElementById('file-input').addEventListener('change', async (e) => {
     const targetPl = getPlaylist(activePlaylistId);
-    Array.from(e.target.files).forEach(file => {
+    const files = Array.from(e.target.files);
+    e.target.value = '';
+    document.getElementById('add-file-btn').disabled = true;
+    let unsaved = 0;
+    for (const file of files) {
+        if (!file.type.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg|flac|aac|opus)$/i.test(file.name)) continue;
+        const fileId = crypto.randomUUID();
+        let sessionOnly = false;
+        try { await fileStore('readwrite', store => store.put(file, fileId)); }
+        catch { sessionOnly = true; unsaved++; }
+        const audioUrl = URL.createObjectURL(file);
+        localUrls.set(fileId, audioUrl);
         targetPl.tracks.push({
             type: 'local',
-            audioUrl: URL.createObjectURL(file),
+            fileId, audioUrl, sessionOnly,
             title: file.name.replace(/\.[^/.]+$/, ''),
-            artist: 'Local Audio File',
+            artist: 'Локальная запись',
             cover: ''
         });
-    });
-    e.target.value = '';
+    }
+    document.getElementById('add-file-btn').disabled = false;
+    saveLibrary();
+    if (unsaved) reportError(`${unsaved} файл(ов) доступны только до закрытия страницы: хранилище недоступно или заполнено.`);
     renderPlaylistsStrip();
     renderTrackList();
     if (currentIndex === -1 && targetPl.tracks.length > 0) {
@@ -296,7 +322,11 @@ function renderTrackList() {
 
         const meta = document.createElement('div');
         meta.className = 'row-meta';
-        meta.innerHTML = `<b>${t.title}</b><span>${t.artist}</span>`;
+        const title = document.createElement('b');
+        title.textContent = t.title;
+        const artist = document.createElement('span');
+        artist.textContent = t.artist;
+        meta.append(title, artist);
 
         const del = document.createElement('span');
         del.className = 'row-del';
@@ -304,7 +334,16 @@ function renderTrackList() {
         del.onclick = (e) => {
             e.stopPropagation();
             buzz(12);
-            pl.tracks.splice(idx, 1);
+            const [removed] = pl.tracks.splice(idx, 1);
+            if (pl.id === playingPlaylistId) {
+                if (idx === currentIndex) { ++playRequest; audioPlayer.pause(); audioPlayer.removeAttribute('src'); audioPlayer.load(); setPlayUI(false); currentIndex = -1; }
+                else if (idx < currentIndex) currentIndex--;
+            }
+            if (removed.fileId && !library.some(p => p.tracks.some(t => t.fileId === removed.fileId))) {
+                if (localUrls.has(removed.fileId)) URL.revokeObjectURL(localUrls.get(removed.fileId));
+                localUrls.delete(removed.fileId);
+                fileStore('readwrite', store => store.delete(removed.fileId)).catch(() => {});
+            }
             saveLibrary();
             renderPlaylistsStrip();
             renderTrackList();
@@ -324,6 +363,9 @@ function renderTrackList() {
 async function playTrack(idx) {
     const pl = getPlaylist(playingPlaylistId);
     if (idx < 0 || idx >= pl.tracks.length) return;
+    const requestId = ++playRequest;
+    audioPlayer.pause();
+    setPlayUI(false);
 
     initAudioEngine();
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
@@ -345,23 +387,31 @@ async function playTrack(idx) {
 
     renderTrackList();
 
-    if (track.type === 'yt' && !track.audioUrl && track.url) {
-        const res = await resolveFromRender(track.url);
-        if (res.success && res.track) {
-            track.audioUrl = res.track.audioUrl;
-            if (res.track.cover) track.cover = res.track.cover;
-        } else {
-            playNext();
+    if (track.type === 'local' && !localUrls.has(track.fileId)) {
+        try {
+            const file = await fileStore('readonly', store => store.get(track.fileId));
+            if (!file) throw new Error('Файл отсутствует');
+            if (requestId !== playRequest) return;
+            localUrls.set(track.fileId, URL.createObjectURL(file));
+        } catch {
+            if (requestId === playRequest) reportError('Локальный файл недоступен. Добавьте его заново: браузер мог очистить хранилище.');
             return;
         }
     }
-
-    audioPlayer.src = track.audioUrl;
+    if (requestId !== playRequest) return;
+    audioPlayer.src = track.type === 'local' ? localUrls.get(track.fileId) : track.audioUrl;
     audioPlayer.playbackRate = parseFloat(document.getElementById('rng-speed').value);
     audioPlayer.play().then(() => {
+        if (requestId !== playRequest) return;
         setPlayUI(true);
+        srvText.textContent = 'АУДИОТЕКА ГОТОВА';
+        document.getElementById('source-status').textContent = '';
         updateMediaSession(track);
-    }).catch(() => setPlayUI(false));
+    }).catch(error => {
+        if (requestId !== playRequest || error.name === 'AbortError') return;
+        setPlayUI(false);
+        reportError('Не удалось запустить запись. Проверьте формат файла, доступ к ссылке и CORS хранилища.');
+    });
 }
 function setPlayUI(playing) {
     isPlaying = playing;
@@ -392,8 +442,10 @@ function togglePlay() {
         return;
     }
     if (audioPlayer.paused) {
-        audioPlayer.play();
-        setPlayUI(true);
+        audioPlayer.play().then(() => setPlayUI(true)).catch(() => {
+            setPlayUI(false);
+            reportError('Не удалось продолжить воспроизведение. Выберите запись заново.');
+        });
     } else {
         audioPlayer.pause();
         setPlayUI(false);
@@ -493,5 +545,13 @@ document.getElementById('reset-dsp-btn').addEventListener('click', () => {
     document.getElementById('rng-crackle').value = 15; if (crackleGain) crackleGain.gain.value = 0.15; document.getElementById('lbl-crackle').textContent = '15%';
 });
 
-renderPlayЫlistsStrip();
-renderTrackList();
+audioPlayer.addEventListener('error', () => {
+    setPlayUI(false);
+    reportError('Запись недоступна или формат не поддерживается. Для внешней ссылки проверьте HTTPS и CORS.');
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+    srvText.textContent = 'АУДИОТЕКА ГОТОВА';
+    renderPlaylistsStrip();
+    renderTrackList();
+});
